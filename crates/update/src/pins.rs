@@ -4,11 +4,13 @@
 //! own update check reads it, so an app kept on an older release, or on nightlies, is not offered
 //! the latest stable release every time it starts. Only the launcher writes the file; apps read.
 //!
-//! The file sits in a folder of its own, `ArtCraft/versions` in the host's per-user data folder
+//! The file sits in a folder of its own, `ADD/versions` in the host's per-user data folder
 //! (`%LOCALAPPDATA%`, `~/Library/Application Support`, `$XDG_DATA_HOME` or `~/.local/share`),
 //! never in the launcher's own folder: a Flatpak launcher's own folder is inside its sandbox, and a
 //! Flatpak app can be given read access to this one folder alone
-//! (`--filesystem=xdg-data/ArtCraft/versions:ro`) without seeing the launcher's settings.
+//! (`--filesystem=xdg-data/ADD/versions:ro`) without seeing the launcher's settings.
+//! This fork (ADD Individual Solutions Ltd) keeps the file under `ADD`, not upstream's `ArtCraft`,
+//! so ADD Launcher and the ADD apps never read or change ArtCraft Launcher's version choices.
 //! Inside a Flatpak, the host's folder is used (see `crate::folders::host_data_local_dir`).
 //!
 //! Invariants:
@@ -26,9 +28,12 @@ use serde::{Deserialize, Serialize};
 /// app whose home it redirects (tarball installs on Linux), so the app still finds the real file.
 pub const PATH_ENV: &str = "CRAFT_VERSIONS_FILE";
 
+/// The folder under the host's per-user data folder that holds the file.
+pub const FOLDER: &str = "ADD";
+
 /// The line a Flatpak app's manifest adds to its `finish-args` so it can read the file. It names
 /// the folder [`Pins::default_path`] uses; the two change together or Flatpak apps lose the file.
-pub const FLATPAK_GRANT: &str = "--filesystem=xdg-data/ArtCraft/versions:ro";
+pub const FLATPAK_GRANT: &str = "--filesystem=xdg-data/ADD/versions:ro";
 
 /// Which published build an app follows. A pinned version never changes on its own.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,7 +77,7 @@ impl Pins {
         if let Some(path) = std::env::var_os(PATH_ENV).map(PathBuf::from).filter(|p| p.is_absolute()) {
             return Some(path);
         }
-        crate::folders::host_data_local_dir().map(|d| d.join("ArtCraft").join("versions").join("versions.json"))
+        crate::folders::host_data_local_dir().map(|d| d.join(FOLDER).join("versions").join("versions.json"))
     }
 
     /// Reads `path`. A missing or damaged file reads as empty: every app follows stable releases.
@@ -157,6 +162,17 @@ pub(crate) mod tests {
 
     fn pinned(tag: &str) -> VersionTrack {
         VersionTrack::Pinned(tag.into())
+    }
+
+    /// The Flatpak grant names the folder the file is read from, so a Flatpak app can read it.
+    #[trial]
+    fn the_flatpak_grant_names_the_files_folder() {
+        let folder = std::path::Path::new(FOLDER).join("versions");
+        let granted = FLATPAK_GRANT.trim_start_matches("--filesystem=xdg-data/").trim_end_matches(":ro");
+        assert_eq!(std::path::Path::new(granted), folder);
+        if let Some(path) = Pins::default_path().filter(|_| std::env::var_os(PATH_ENV).is_none()) {
+            assert!(path.parent().is_some_and(|dir| dir.ends_with(&folder)), "{}", path.display());
+        }
     }
 
     #[trial]
